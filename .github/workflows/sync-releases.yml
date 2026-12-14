@@ -4,6 +4,7 @@ name: Sync Releases from Upstream
 on:
   workflow_dispatch:
   schedule:
+    # Every Monday at 08:00 Vietnam time (01:00 UTC)
     - cron: '0 1 * * 1'
 
 permissions:
@@ -21,19 +22,23 @@ jobs:
       - name: Check tools
         run: |
           gh --version
+          git --version
           jq --version
 
-      - name: Sync all repositories
+      - name: Sync tags and releases
         shell: bash
         run: |
           set -Eeuo pipefail
 
-          # Source repository -> Target repository
+          # Source repository -> Target fork
           REPO_PAIRS=(
             "Cuongyd196/cit-voice-studio|TheVinhLy/cit-voice-studio"
             "Cuongyd196/whiteboard-video|TheVinhLy/whiteboard-video"
             "Cuongyd196/remotion-cuongit-template|TheVinhLy/remotion-cuongit-template"
           )
+
+          # Configure Git authentication using GH_TOKEN
+          gh auth setup-git
 
           for pair in "${REPO_PAIRS[@]}"; do
             SOURCE_REPO="${pair%%|*}"
@@ -45,12 +50,77 @@ jobs:
             echo "TARGET: $TARGET_REPO"
             echo "########################################"
 
-            releases="$(gh api \
-              "repos/${SOURCE_REPO}/releases?per_page=100")"
+            # ----------------------------------------
+            # 1. Sync Git tags first
+            # ----------------------------------------
+            echo ""
+            echo "========== SYNC TAGS =========="
 
-            count="$(jq '[.[] | select(.draft == false)] | length' <<< "$releases")"
-            echo "Published releases found: $count"
+            tag_dir="$(mktemp -d)"
 
+            cleanup() {
+              rm -rf "$tag_dir"
+            }
+            trap cleanup EXIT
+
+            git init --bare "$tag_dir"
+
+            git -C "$tag_dir" remote add source \
+              "https://github.com/${SOURCE_REPO}.git"
+
+            git -C "$tag_dir" remote add target \
+              "https://github.com/${TARGET_REPO}.git"
+
+            echo "Fetching tags from source..."
+
+            git -C "$tag_dir" fetch source \
+              '+refs/tags/*:refs/tags/*'
+
+            tag_count="$(
+              git -C "$tag_dir" \
+                for-each-ref --format='%(refname)' refs/tags |
+                wc -l
+            )"
+
+            echo "Tags found in source: $tag_count"
+
+            if [[ "$tag_count" -gt 0 ]]; then
+              echo "Pushing tags to target..."
+
+              # No force: conflicting existing tags will not be overwritten.
+              git -C "$tag_dir" push target \
+                'refs/tags/*:refs/tags/*'
+
+              echo "Tag synchronization completed."
+            else
+              echo "No tags found in source."
+            fi
+
+            rm -rf "$tag_dir"
+            trap - EXIT
+
+            # ----------------------------------------
+            # 2. Get published releases from source
+            # ----------------------------------------
+            echo ""
+            echo "========== SYNC RELEASES =========="
+
+            releases="$(
+              gh api --paginate \
+                "repos/${SOURCE_REPO}/releases?per_page=100" |
+                jq -s 'add'
+            )"
+
+            release_count="$(
+              jq '[.[] | select(.draft == false)] | length' \
+                <<< "$releases"
+            )"
+
+            echo "Published releases found: $release_count"
+
+            # ----------------------------------------
+            # 3. Process each release
+            # ----------------------------------------
             while IFS= read -r release; do
               tag="$(jq -r '.tag_name' <<< "$release")"
               title="$(jq -r '.name // .tag_name' <<< "$release")"
@@ -58,8 +128,13 @@ jobs:
               prerelease="$(jq -r '.prerelease' <<< "$release")"
 
               echo ""
-              echo "========== $TARGET_REPO / $tag =========="
+              echo "========================================"
+              echo "RELEASE: $tag"
+              echo "========================================"
 
+              # --------------------------------------
+              # 3.1 Create release if missing
+              # --------------------------------------
               if ! gh release view "$tag" \
                   --repo "$TARGET_REPO" >/dev/null 2>&1; then
 
@@ -82,44 +157,59 @@ jobs:
                 echo "Release already exists: $tag"
               fi
 
+              # --------------------------------------
+              # 3.2 Sync release assets
+              # --------------------------------------
               temp_dir="$(mktemp -d)"
 
               while IFS= read -r asset; do
                 [[ -z "$asset" ]] && continue
+
+                echo ""
+                echo "Checking asset: $asset"
 
                 if gh release view "$tag" \
                     --repo "$TARGET_REPO" \
                     --json assets \
                     --jq '.assets[].name' |
                     grep -Fxq -- "$asset"; then
+
                   echo "Already exists, skipping: $asset"
                   continue
                 fi
 
-                echo "Downloading: $asset"
+                echo "Downloading from source: $asset"
 
                 gh release download "$tag" \
                   --repo "$SOURCE_REPO" \
                   --pattern "$asset" \
                   --dir "$temp_dir"
 
-                echo "Uploading: $asset"
+                echo "Uploading to target: $asset"
 
                 gh release upload "$tag" \
                   "$temp_dir/$asset" \
                   --repo "$TARGET_REPO"
 
                 rm -f "$temp_dir/$asset"
+
                 echo "Completed: $asset"
 
               done < <(jq -r '.assets[].name' <<< "$release")
 
               rm -rf "$temp_dir"
+
+              echo ""
               echo "Completed release: $tag"
 
-            done < <(jq -c '.[] | select(.draft == false)' <<< "$releases")
+            done < <(
+              jq -c '.[] | select(.draft == false)' <<< "$releases"
+            )
 
-            echo "Completed repository pair: $SOURCE_REPO -> $TARGET_REPO"
+            echo ""
+            echo "Completed repository pair:"
+            echo "$SOURCE_REPO -> $TARGET_REPO"
+
           done
 
           echo ""
