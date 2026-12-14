@@ -35,6 +35,7 @@ jobs:
             "Cuongyd196/cit-voice-studio|TheVinhLy/cit-voice-studio"
             "Cuongyd196/whiteboard-video|TheVinhLy/whiteboard-video"
             "Cuongyd196/remotion-cuongit-template|TheVinhLy/remotion-cuongit-template"
+            "Gathin23/cleanyourtv|TheVinhLy/cleanyourtv"
           )
 
           # Configure Git authentication using GH_TOKEN
