@@ -4,6 +4,7 @@ import {
   Download,
   FolderOpen,
   History,
+  ListOrdered,
   Pause,
   Play,
   RotateCcw,
@@ -11,6 +12,7 @@ import {
   Volume2,
 } from "lucide-react";
 import type React from "react";
+import { t, uiLocale } from "@/i18n";
 import { downloadBlobAsFile } from "../audio-engine";
 import {
   entryBlob,
@@ -27,6 +29,8 @@ interface HistoryListProps {
   onDeleteItem: (id: string) => void;
   /** Tai audio; khong co thi tai blob (muc chi co trong phien hien tai). */
   onDownloadItem?: (item: HistoryEntry) => void;
+  /** Mo hop thoai sua tung cau; chi voi muc server co vi tri tung cau. */
+  onEditSentences?: (item: HistoryEntry) => void;
   onPlayItem: (item: HistoryEntry) => void;
   /** Muc hoi thoai duoc dua ve tab Hoi thoai, con lai ve khung TTS. */
   onRestoreText: (item: HistoryEntry) => void;
@@ -41,6 +45,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
   onPlayItem,
   onRevealItem,
   onDownloadItem,
+  onEditSentences,
   onRestoreText,
   onDeleteItem,
   onClearAll,
@@ -49,9 +54,11 @@ export const HistoryList: React.FC<HistoryListProps> = ({
     return (
       <div className="flex flex-col items-center justify-center space-y-2 rounded-2xl border border-border/80 border-dashed bg-card/50 p-8 text-muted-foreground text-xs">
         <History className="h-6 w-6 stroke-1 text-muted-foreground/60" />
-        <span>Chưa có bản nào được tạo</span>
+        <span>{t("Chưa có bản nào được tạo")}</span>
         <span className="text-[12px] text-muted-foreground/60">
-          Các bản audio bạn tạo được lưu trên máy, vẫn còn khi mở lại ứng dụng
+          {t(
+            "Các bản audio bạn tạo được lưu trên máy, vẫn còn khi mở lại ứng dụng"
+          )}
         </span>
       </div>
     );
@@ -64,7 +71,8 @@ export const HistoryList: React.FC<HistoryListProps> = ({
         <div className="flex items-center gap-2">
           <History className="h-4 w-4 text-brand-500" />
           <h3 className="font-bold text-muted-foreground text-xs uppercase tracking-wider">
-            Bản đã tạo ({items.length})
+            {t("Bản đã tạo (")}
+            {items.length})
           </h3>
         </div>
         <button
@@ -73,7 +81,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
           type="button"
         >
           <Trash2 className="h-3 w-3" />
-          <span>Xóa hết</span>
+          <span>{t("Xóa hết")}</span>
         </button>
       </div>
 
@@ -104,12 +112,12 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                     s
                   </span>
                   <span className="text-[12px] text-muted-foreground/60">
-                    {new Date(item.timestamp).toLocaleString("vi-VN")}
+                    {new Date(item.timestamp).toLocaleString(uiLocale)}
                   </span>
                   {isItemPlaying && (
                     <span className="flex animate-pulse items-center gap-1 font-bold text-[12px] text-brand-600 dark:text-brand-400">
                       <Volume2 className="h-3 w-3" />
-                      <span>Đang phát...</span>
+                      <span>{t("Đang phát...")}</span>
                     </span>
                   )}
                 </div>
@@ -128,7 +136,9 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                       : "bg-brand-500/10 text-brand-600 hover:bg-brand-500 hover:text-white"
                   }`}
                   onClick={() => onPlayItem(item)}
-                  title={isItemPlaying ? "Tạm dừng" : "Nghe lại trực tiếp"}
+                  title={
+                    isItemPlaying ? t("Tạm dừng") : t("Nghe lại trực tiếp")
+                  }
                   type="button"
                 >
                   {isItemPlaying ? (
@@ -142,11 +152,22 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                 <button
                   className="cursor-pointer rounded-lg p-2 text-muted-foreground transition-all hover:bg-secondary hover:text-foreground"
                   onClick={() => onRestoreText(item)}
-                  title="Đưa lại vào khung soạn thảo"
+                  title={t("Đưa lại vào khung soạn thảo")}
                   type="button"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
+
+                {onEditSentences && item.editable && item.serverId && (
+                  <button
+                    className="cursor-pointer rounded-lg p-2 text-muted-foreground transition-all hover:bg-secondary hover:text-foreground"
+                    onClick={() => onEditSentences(item)}
+                    title={t("Sửa từng câu")}
+                    type="button"
+                  >
+                    <ListOrdered className="h-3.5 w-3.5" />
+                  </button>
+                )}
 
                 {/* Download WAV */}
                 <button
@@ -163,7 +184,10 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                           )
                           .catch((e) => console.warn("[History]", e))
                   }
-                  title={`Tải file ${(item.format ?? "wav").toUpperCase()}`}
+                  title={t(
+                    "Tải file {0}",
+                    (item.format ?? "wav").toUpperCase()
+                  )}
                   type="button"
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -173,7 +197,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                   <button
                     className="cursor-pointer rounded-lg p-2 text-muted-foreground transition-all hover:bg-amber-500/10 hover:text-amber-600"
                     onClick={() => onRevealItem(item)}
-                    title="Mở thư mục chứa file"
+                    title={t("Mở thư mục chứa file")}
                     type="button"
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
@@ -193,7 +217,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                         }
                       })
                     }
-                    title="Tải phụ đề .srt"
+                    title={t("Tải phụ đề .srt")}
                     type="button"
                   >
                     <Captions className="h-3.5 w-3.5" />
@@ -204,7 +228,7 @@ export const HistoryList: React.FC<HistoryListProps> = ({
                 <button
                   className="cursor-pointer rounded-lg p-2 text-muted-foreground opacity-80 transition-all hover:bg-rose-500/10 hover:text-rose-500 group-hover:opacity-100"
                   onClick={() => onDeleteItem(item.id)}
-                  title="Xóa mục này"
+                  title={t("Xóa mục này")}
                   type="button"
                 >
                   <Trash2 className="h-3.5 w-3.5" />

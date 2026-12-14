@@ -7,6 +7,7 @@
 @import "@fontsource/be-vietnam-pro/700.css";
 @import "./settings.css";
 @import "./dictionary.css";
+@import "./sentence.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -317,6 +318,14 @@
 }
 .studio-icon-button:hover {
   background: var(--secondary);
+}
+.studio-language {
+  position: relative;
+  grid-auto-flow: column;
+  gap: 4px;
+}
+.studio-language:focus-within {
+  outline: 2px solid var(--ring);
 }
 .studio-body {
   display: flex;

@@ -69,3 +69,77 @@ def test_trang_web_la_khong_doi_duoc(client):
                    headers={"Origin": "https://evil.example"})
     assert r.status_code == 403
     assert ui_prefs.load() == {}
+
+
+# ---- Ngôn ngữ giao diện ----
+
+@pytest.fixture
+def chua_dung_app(tmp_path, monkeypatch):
+    from apps import terms
+
+    monkeypatch.setattr(terms, "terms_path", lambda: tmp_path / "terms-accepted.json")
+    return terms.terms_path()
+
+
+def test_cai_moi_thi_de_giao_dien_tu_nhan(chua_dung_app):
+    assert ui_prefs.ui_language() == ""
+
+
+def test_nguoi_dung_cu_giu_tieng_viet(chua_dung_app):
+    chua_dung_app.write_text("{}", encoding="utf-8")
+    assert ui_prefs.ui_language() == "vi"
+
+
+def test_co_tuy_chon_cu_thi_giu_tieng_viet(chua_dung_app):
+    ui_prefs.update({"theme": "dark"})
+    assert ui_prefs.ui_language() == "vi"
+
+
+def test_ngon_ngu_da_chon_duoc_uu_tien(chua_dung_app):
+    chua_dung_app.write_text("{}", encoding="utf-8")
+    ui_prefs.update({"language": "en"})
+    assert ui_prefs.ui_language() == "en"
+    assert ui_prefs.update({"language": "\"><script>"})["language"] == "en"
+
+
+def test_trang_chu_gan_ngon_ngu(client, chua_dung_app, tmp_path, monkeypatch):
+    import apps.web_stream as ws
+
+    (tmp_path / "index.html").write_text('<!doctype html>\n<html lang="vi"></html>', encoding="utf-8")
+    monkeypatch.setattr(ws, "DIST_DIR", tmp_path)
+    ui_prefs.update({"language": "en"})
+    assert '<html data-ui-lang="en" lang="vi">' in client.get("/").text
+
+
+@pytest.mark.parametrize(("ghi", "mong"), [("en", "en"), ("vi\r\n", "vi"), ("xx", ""), ("", "")])
+def test_ngon_ngu_chon_trong_bo_cai(chua_dung_app, tmp_path, monkeypatch, ghi, mong):
+    from apps import runtime_paths
+
+    monkeypatch.setattr(runtime_paths, "app_root", lambda: tmp_path)
+    (tmp_path / "setup-language.txt").write_text(ghi, encoding="utf-8")
+    assert ui_prefs.ui_language() == mong
+    ui_prefs.update({"language": "vi"})  # đổi trong app thì app thắng
+    assert ui_prefs.ui_language() == "vi"
+
+
+def test_goi_y_giong_nuoc_ngoai_khop_danh_muc():
+    """ForeignVoicesHint.tsx ghi thẳng mã mô hình: đổi mã ở danh mục thì phải đổi theo."""
+    import re
+    from pathlib import Path
+
+    from apps import model_catalog
+
+    source = (Path(__file__).resolve().parents[1] / "app-desktop/cit-voice-app/src/features/tts/components"
+              / "ForeignVoicesHint.tsx").read_text(encoding="utf-8")
+    prefixes = re.findall(r'prefix: "([^"]+)"', source)
+    first = [next(m.id for m in model_catalog.MODELS if m.id.startswith(p)) for p in prefixes]
+    assert first == [model_catalog.KOKORO_ID, model_catalog.SUPERTONIC_ID]
+    assert ui_prefs.update({"foreignVoicesHintDismissed": True})["foreignVoicesHintDismissed"] is True
+
+
+def test_nho_cac_cong_tac_tao_giong():
+    bat = {"withSubtitles": True, "allowSentenceEdit": True, "stableVoice": True}
+    ui_prefs.update(bat)
+    assert ui_prefs.load() == bat
+    ui_prefs.update({"allowSentenceEdit": False, "stableVoice": "true"})  # sai kiểu thì bỏ qua
+    assert ui_prefs.load() == {**bat, "allowSentenceEdit": False}
