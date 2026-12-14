@@ -1,3 +1,4 @@
+
 name: Sync Releases from Upstream
 
 on:
@@ -15,8 +16,6 @@ jobs:
 
     env:
       GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
-      SOURCE_REPO: Cuongyd196/cit-voice-studio
-      TARGET_REPO: TheVinhLy/cit-voice-studio
 
     steps:
       - name: Check tools
@@ -24,89 +23,106 @@ jobs:
           gh --version
           jq --version
 
-      - name: Sync releases and assets
+      - name: Sync all repositories
         shell: bash
         run: |
           set -Eeuo pipefail
 
-          echo "Reading releases from upstream..."
+          # Source repository -> Target repository
+          REPO_PAIRS=(
+            "Cuongyd196/cit-voice-studio|TheVinhLy/cit-voice-studio"
+            "Cuongyd196/whiteboard-video|TheVinhLy/whiteboard-video"
+            "Cuongyd196/remotion-cuongit-template|TheVinhLy/remotion-cuongit-template"
+          )
 
-          releases="$(gh api "repos/${SOURCE_REPO}/releases?per_page=100")"
-
-          count="$(jq '[.[] | select(.draft == false)] | length' <<< "$releases")"
-          echo "Found $count published releases."
-
-          while IFS= read -r release; do
-            tag="$(jq -r '.tag_name' <<< "$release")"
-            title="$(jq -r '.name // .tag_name' <<< "$release")"
-            body="$(jq -r '.body // ""' <<< "$release")"
-            prerelease="$(jq -r '.prerelease' <<< "$release")"
+          for pair in "${REPO_PAIRS[@]}"; do
+            SOURCE_REPO="${pair%%|*}"
+            TARGET_REPO="${pair##*|}"
 
             echo ""
-            echo "======================================"
-            echo "Processing release: $tag"
-            echo "======================================"
+            echo "########################################"
+            echo "SOURCE: $SOURCE_REPO"
+            echo "TARGET: $TARGET_REPO"
+            echo "########################################"
 
-            if ! gh release view "$tag" --repo "$TARGET_REPO" >/dev/null 2>&1; then
-              echo "Creating release: $tag"
+            releases="$(gh api \
+              "repos/${SOURCE_REPO}/releases?per_page=100")"
 
-              args=(
-                "$tag"
-                --repo "$TARGET_REPO"
-                --title "$title"
-                --notes "$body"
-                --verify-tag
-              )
+            count="$(jq '[.[] | select(.draft == false)] | length' <<< "$releases")"
+            echo "Published releases found: $count"
 
-              if [[ "$prerelease" == "true" ]]; then
-                args+=(--prerelease)
-              fi
-
-              gh release create "${args[@]}"
-            else
-              echo "Release already exists: $tag"
-            fi
-
-            temp_dir="$(mktemp -d)"
-
-            while IFS= read -r asset; do
-              [[ -z "$asset" ]] && continue
-
-              # Skip assets that already exist in the fork.
-              if gh release view "$tag" \
-                  --repo "$TARGET_REPO" \
-                  --json assets \
-                  --jq ".assets[].name" |
-                  grep -Fxq -- "$asset"; then
-                echo "Already exists, skipping: $asset"
-                continue
-              fi
+            while IFS= read -r release; do
+              tag="$(jq -r '.tag_name' <<< "$release")"
+              title="$(jq -r '.name // .tag_name' <<< "$release")"
+              body="$(jq -r '.body // ""' <<< "$release")"
+              prerelease="$(jq -r '.prerelease' <<< "$release")"
 
               echo ""
-              echo "Downloading from upstream: $asset"
+              echo "========== $TARGET_REPO / $tag =========="
 
-              gh release download "$tag" \
-                --repo "$SOURCE_REPO" \
-                --pattern "$asset" \
-                --dir "$temp_dir"
+              if ! gh release view "$tag" \
+                  --repo "$TARGET_REPO" >/dev/null 2>&1; then
 
-              echo "Uploading to fork: $asset"
+                echo "Creating release: $tag"
 
-              gh release upload "$tag" \
-                "$temp_dir/$asset" \
-                --repo "$TARGET_REPO"
+                args=(
+                  "$tag"
+                  --repo "$TARGET_REPO"
+                  --title "$title"
+                  --notes "$body"
+                  --verify-tag
+                )
 
-              rm -f "$temp_dir/$asset"
-              echo "Completed: $asset"
+                if [[ "$prerelease" == "true" ]]; then
+                  args+=(--prerelease)
+                fi
 
-            done < <(jq -r '.assets[].name' <<< "$release")
+                gh release create "${args[@]}"
+              else
+                echo "Release already exists: $tag"
+              fi
 
-            rm -rf "$temp_dir"
-            echo "Finished release: $tag"
+              temp_dir="$(mktemp -d)"
 
-          done < <(jq -c '.[] | select(.draft == false)' <<< "$releases")
+              while IFS= read -r asset; do
+                [[ -z "$asset" ]] && continue
+
+                if gh release view "$tag" \
+                    --repo "$TARGET_REPO" \
+                    --json assets \
+                    --jq '.assets[].name' |
+                    grep -Fxq -- "$asset"; then
+                  echo "Already exists, skipping: $asset"
+                  continue
+                fi
+
+                echo "Downloading: $asset"
+
+                gh release download "$tag" \
+                  --repo "$SOURCE_REPO" \
+                  --pattern "$asset" \
+                  --dir "$temp_dir"
+
+                echo "Uploading: $asset"
+
+                gh release upload "$tag" \
+                  "$temp_dir/$asset" \
+                  --repo "$TARGET_REPO"
+
+                rm -f "$temp_dir/$asset"
+                echo "Completed: $asset"
+
+              done < <(jq -r '.assets[].name' <<< "$release")
+
+              rm -rf "$temp_dir"
+              echo "Completed release: $tag"
+
+            done < <(jq -c '.[] | select(.draft == false)' <<< "$releases")
+
+            echo "Completed repository pair: $SOURCE_REPO -> $TARGET_REPO"
+          done
 
           echo ""
-          echo "======================================"
-          echo "RELEASE SYNC COMPLETED"
-          echo "======================================"
+          echo "########################################"
+          echo "ALL REPOSITORIES SYNC COMPLETED"
+          echo "########################################"
