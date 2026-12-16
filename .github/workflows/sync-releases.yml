@@ -36,6 +36,7 @@ jobs:
             "Cuongyd196/whiteboard-video|TheVinhLy/whiteboard-video"
             "Cuongyd196/remotion-cuongit-template|TheVinhLy/remotion-cuongit-template"
             "Gathin23/cleanyourtv|TheVinhLy/cleanyourtv"
+            "iBotPeaches/Apktool|TheVinhLy/Apktool"
           )
 
           # Configure Git authentication using GH_TOKEN
